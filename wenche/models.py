@@ -429,6 +429,59 @@ class NaeringsspesifikasjonPost:
     beloep: Annotated[float, Dok("Beløpet som skal rapporteres på koden", typenavn="tall")]
 
 
+@dataclass(frozen=True)
+class PermanentForskjell:
+    """Permanent forskjell mellom regnskap og skatt som Wenche ikke utleder selv."""
+
+    type: Annotated[
+        str,
+        Dok(
+            "Kode fra Skatteetatens kodeliste `permanentForskjellstype`, for eksempel "
+            "`renteinntektPaaTilbakebetaltSkatt` eller `ikkeFradragsberettigetKostnad`. Koden "
+            "avgjør om beløpet er et tillegg eller et fradrag i inntekten"
+        ),
+    ]
+    beloep: Annotated[
+        float,
+        Dok(
+            "Beløpet, normalt positivt. Et tillegg øker skattemessig resultat, et fradrag "
+            "reduserer det",
+            typenavn="tall",
+        ),
+    ]
+
+
+@dataclass(frozen=True)
+class MidlertidigForskjell:
+    """Midlertidig forskjell mellom regnskapsmessig og skattemessig verdi."""
+
+    type: Annotated[
+        str,
+        Dok(
+            "Kode fra Skatteetatens kodeliste `midlertidigForskjellstype`, for eksempel "
+            "`driftsmiddelOgGoodwill`"
+        ),
+    ]
+    regnskapsmessig_verdi: Annotated[
+        float, Dok("Regnskapsmessig verdi per 31.12. Standard: `0`", typenavn="tall")
+    ] = 0.0
+    skattemessig_verdi: Annotated[
+        float, Dok("Skattemessig verdi per 31.12. Standard: `0`", typenavn="tall")
+    ] = 0.0
+    regnskapsmessig_verdi_forrige_aar: Annotated[
+        float,
+        Dok("Regnskapsmessig verdi per 31.12 året før. Standard: `0`", typenavn="tall"),
+    ] = 0.0
+    skattemessig_verdi_forrige_aar: Annotated[
+        float,
+        Dok(
+            "Skattemessig verdi per 31.12 året før. Finnes i fjorårets næringsspesifikasjon. "
+            "Standard: `0`",
+            typenavn="tall",
+        ),
+    ] = 0.0
+
+
 @dataclass
 class SkattemeldingKonfig:
     underskudd_til_fremfoering: Annotated[
@@ -472,6 +525,25 @@ class SkattemeldingKonfig:
             "la Wenche beregne den fra `formuesverdi_aksjer` og balansen"
         ),
     ] = None
+    # Forskjeller mellom regnskap og skatt utover dem Wenche utleder selv (skattekostnad,
+    # utbytte og aksjegevinst etter fritaksmetoden). Uten dem blir skattemessig resultat feil
+    # for et selskap med for eksempel skattefri rente på tilbakebetalt skatt eller utsatt skatt.
+    permanente_forskjeller: Annotated[
+        list[PermanentForskjell],
+        Dok(
+            "Permanente forskjeller mellom regnskap og skatt som Wenche ikke utleder selv, ett "
+            "innslag per forskjell (se tabellen under). Skattekostnad, utbytte og gevinst eller "
+            "tap på aksjer skal ikke føres her. Standard: tom liste"
+        ),
+    ] = field(default_factory=list)
+    midlertidige_forskjeller: Annotated[
+        list[MidlertidigForskjell],
+        Dok(
+            "Midlertidige forskjeller mellom regnskapsmessig og skattemessig verdi, ett innslag "
+            "per forskjellstype (se tabellen under). Endringen fra året før inngår i "
+            "skattemessig resultat. Standard: tom liste"
+        ),
+    ] = field(default_factory=list)
     # Valgfri, komplett kodefordeling for næringsspesifikasjonen. Når den er oppgitt,
     # valideres kategorisummene mot regnskapet før XML bygges. Leses fra toppnivået i
     # config.yaml (naeringsspesifikasjon.poster), ikke fra skattemelding-seksjonen.

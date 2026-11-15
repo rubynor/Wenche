@@ -4,6 +4,22 @@ Alle vesentlige endringer i Wenche dokumenteres her. Formatet bygger på
 [Keep a Changelog](https://keepachangelog.com/no/), og prosjektet følger
 [semantisk versjonering](https://semver.org/lang/no/).
 
+## [Ikke utgitt]
+
+### Lagt til
+
+- **Permanente og midlertidige forskjeller i `config.yaml`.** To nye, valgfrie lister under
+  `skattemelding`: `permanente_forskjeller` (kode og beløp) og `midlertidige_forskjeller` (kode
+  og regnskapsmessig og skattemessig verdi i år og året før). Wenche utleder fortsatt
+  skattekostnad, utbytte og aksjegevinst etter fritaksmetoden selv. De nye listene dekker alt
+  annet som gjør at skattemessig resultat avviker fra årsresultatet, for eksempel skattefri
+  rente på tilbakebetalt skatt, kostnader uten fradragsrett og utsatt skatt som reverseres.
+  Forskjellene tas med i skatteberegningen, i underskudd til fremføring og i
+  næringsspesifikasjonen, med samme regnestykke som Skatteetaten bruker: årsresultat pluss
+  tillegg minus fradrag pluss endring i midlertidige forskjeller. Kodene valideres mot
+  Skatteetatens kodelister for 2025 og 2026 (`wenche/forskjellskoder.py`, generert med
+  `scripts/generer_forskjellskoder.py`). Uten listene er beregningen og XML-en uendret.
+
 ## [1.16.2] - 2026-11-11
 
 ### Endret

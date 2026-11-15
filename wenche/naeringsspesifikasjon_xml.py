@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from xml.etree.ElementTree import Element, SubElement, tostring
 
+from wenche.forskjellskoder import PERMANENTE
 from wenche.models import (
     NAERINGSKATEGORIER,
     Aarsregnskap,
@@ -550,21 +551,55 @@ def _permanente_forskjeller(
             )
         )
 
-    if not (tillegg or fradrag):
+    # Forskjeller brukeren har ført selv i skattemelding.permanente_forskjeller. Leseren har
+    # alt avvist koder Wenche utleder over, så ingen kode kan stå to ganger.
+    for forskjell in konfig.permanente_forskjeller:
+        if PERMANENTE[forskjell.type][0] == "tillegg":
+            tillegg.append((forskjell.type, forskjell.beloep))
+        else:
+            fradrag.append((forskjell.type, forskjell.beloep))
+
+    midlertidige = konfig.midlertidige_forskjeller
+    if not (tillegg or fradrag or midlertidige):
         return
     forskjell_el = SubElement(root, "forskjellMellomRegnskapsmessigOgSkattemessigVerdi")
-    # Alle permanentForskjell-elementene først, så de avledede summene, per XSD-sekvensen.
+    # XSD-sekvensen: alle permanentForskjell, så alle midlertidigForskjell, så summene.
     for kode, beloep in tillegg + fradrag:
         perm_el = SubElement(forskjell_el, "permanentForskjell")
         SubElement(perm_el, "id").text = kode
         type_el = SubElement(perm_el, "permanentForskjellstype")
         SubElement(type_el, "permanentForskjellstype").text = kode
         _beloep_element(perm_el, "beloep", beloep)
+    for midlertidig in midlertidige:
+        midl_el = SubElement(forskjell_el, "midlertidigForskjell")
+        # id må være lik kodeverdien, samme krav som for de permanente forskjellene.
+        SubElement(midl_el, "id").text = midlertidig.type
+        type_el = SubElement(midl_el, "midlertidigForskjellstype")
+        SubElement(type_el, "midlertidigForskjellstype").text = midlertidig.type
+        # Verdier som er 0 utelates, slik at en forskjell som er helt reversert bare bærer
+        # fjorårets verdi. Rekkefølgen er XSD-sekvensen i MidlertidigForskjell.
+        for navn, verdi in (
+            ("regnskapsmessigVerdi", midlertidig.regnskapsmessig_verdi),
+            ("skattemessigVerdi", midlertidig.skattemessig_verdi),
+            (
+                "regnskapsmessigVerdiForrigeInntektsaar",
+                midlertidig.regnskapsmessig_verdi_forrige_aar,
+            ),
+            ("skattemessigVerdiForrigeInntektsaar", midlertidig.skattemessig_verdi_forrige_aar),
+        ):
+            if verdi:
+                _beloep_element(midl_el, navn, verdi)
     # Avledede summer, emitteres eksplisitt som de øvrige (jf. modulens docstring).
     if tillegg:
         _beloep_element(forskjell_el, "sumTilleggINaeringsinntekt", sum(b for _, b in tillegg))
     if fradrag:
         _beloep_element(forskjell_el, "sumFradragINaeringsinntekt", sum(b for _, b in fradrag))
+    if midlertidige:
+        _beloep_element(
+            forskjell_el,
+            "sumEndringIMidlertidigForskjell",
+            beregning.endring_midlertidige_forskjeller,
+        )
 
 
 def _virksomhet(root: Element, regnskap: Aarsregnskap) -> None:

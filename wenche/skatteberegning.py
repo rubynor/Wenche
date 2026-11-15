@@ -13,13 +13,81 @@ den kan importeres fra alle tre uten sykel.
 import math
 from dataclasses import dataclass
 
-from wenche.models import Resultatregnskap, SkattemeldingKonfig
+from wenche.forskjellskoder import MIDLERTIDIGE, PERMANENTE
+from wenche.models import MidlertidigForskjell, Resultatregnskap, SkattemeldingKonfig
 
 SKATTESATS = 0.22  # 22 % selskapsskatt
 
 # Utbytte er helt fritatt bare når mottakeren eier MER enn ni tideler av aksjene (sktl. § 2-38
 # sjette ledd, jf. konsernvilkåret i § 10-4). Nøyaktig 90 % gir altså 3 %-sjablonen.
 GRENSE_FULLT_UTBYTTEFRITAK = 90
+
+
+# Permanente forskjeller Wenche utleder selv fra regnskapet (se _permanente_forskjeller i
+# naeringsspesifikasjon_xml). De kan ikke også føres i config-en, for da ville de telt dobbelt.
+UTLEDEDE_PERMANENTE = frozenset(
+    {
+        "positivSkattekostnad",
+        "negativSkattekostnad",
+        "tilbakefoeringAvInntektsfoertUtbytte",
+        "skattepliktigDelAvUtbytterOgUtdelinger",
+        "regnskapsmessigGevinstVedRealisasjonAvFinansielleInstrumenter",
+        "regnskapsmessigTapVedRealisasjonAvFinansielleInstrumenter",
+    }
+)
+
+
+def forskjellsverdi(forskjell: MidlertidigForskjell, forrige_aar: bool = False) -> float:
+    """
+    Den midlertidige forskjellen for én forskjellstype, i år eller året før.
+
+    Følger Skatteetatens beregning: koden avgjør om forskjellen regnes fra begge verdiene,
+    bare den regnskapsmessige eller bare den skattemessige, og en fradragskode får motsatt
+    fortegn av en tilleggskode. For den vanlige typen (regnskapsmessig og skattemessig verdi,
+    tillegg) er forskjellen regnskapsmessig verdi minus skattemessig verdi.
+    """
+    kategori, grunnlag, _ = MIDLERTIDIGE[forskjell.type]
+    if forrige_aar:
+        regnskap = forskjell.regnskapsmessig_verdi_forrige_aar
+        skatt = forskjell.skattemessig_verdi_forrige_aar
+    else:
+        regnskap = forskjell.regnskapsmessig_verdi
+        skatt = forskjell.skattemessig_verdi
+    if grunnlag == "regnskapsmessig":
+        verdi = regnskap
+    elif grunnlag == "skattemessig":
+        verdi = skatt
+    else:
+        verdi = regnskap - skatt
+    return verdi if kategori == "tillegg" else -verdi
+
+
+def endring_i_midlertidige_forskjeller(konfig: SkattemeldingKonfig) -> float:
+    """
+    Sum endring i midlertidige forskjeller: forskjellen året før minus forskjellen i år.
+
+    En forskjell som blir mindre i løpet av året øker skattemessig resultat, en som blir
+    større reduserer det. Samme formel som Skatteetaten bruker for
+    sumEndringIMidlertidigForskjell.
+    """
+    return round(
+        sum(
+            forskjellsverdi(f, forrige_aar=True) - forskjellsverdi(f)
+            for f in konfig.midlertidige_forskjeller
+        ),
+        2,
+    )
+
+
+def andre_permanente_forskjeller(konfig: SkattemeldingKonfig) -> tuple[float, float]:
+    """(tillegg, fradrag) for de permanente forskjellene som er ført i config-en."""
+    tillegg = sum(
+        f.beloep for f in konfig.permanente_forskjeller if PERMANENTE[f.type][0] == "tillegg"
+    )
+    fradrag = sum(
+        f.beloep for f in konfig.permanente_forskjeller if PERMANENTE[f.type][0] == "fradrag"
+    )
+    return round(tillegg, 2), round(fradrag, 2)
 
 
 def har_fullt_utbyttefritak(konfig: SkattemeldingKonfig) -> bool:
@@ -44,6 +112,11 @@ class Skatteberegning:
     # kallsteder som bygger Skatteberegning selv ikke knekker.
     fritatt_gevinst_aksjer: float = 0.0  # Gevinst som er skattefri
     ikke_fradragsberettiget_tap_aksjer: float = 0.0  # Tap som ikke gir fradrag
+    # Forskjeller ført i config-en (skattemelding.permanente_forskjeller og
+    # skattemelding.midlertidige_forskjeller), utover dem Wenche utleder selv.
+    andre_permanente_tillegg: float = 0.0
+    andre_permanente_fradrag: float = 0.0
+    endring_midlertidige_forskjeller: float = 0.0
 
 
 def beregn_skatt(r: Resultatregnskap, konfig: SkattemeldingKonfig) -> Skatteberegning:
@@ -59,9 +132,10 @@ def beregn_skatt(r: Resultatregnskap, konfig: SkattemeldingKonfig) -> Skattebere
     fra et skjema der selskapsopplysningene ennå ikke er fylt ut.
 
     Merk at beregningen ikke er skattekostnaden i regnskapsmessig forstand: den
-    modellerer ikke utsatt skatt, og skattekostnaden føres av brukeren (Wenche er
+    beregner ikke utsatt skatt, og skattekostnaden føres av brukeren (Wenche er
     et innsendingsverktøy, ikke en regnskapsfører). Se skattekostnad-feltet i
-    Resultatregnskap.
+    Resultatregnskap. Permanente og midlertidige forskjeller som er ført i
+    skattemelding-seksjonen av config-en tas med i den skattepliktige inntekten.
     """
     # Fritaksmetoden (sktl. § 2-38): utbytte fra kvalifiserende selskaper er skattefritt.
     # Ved eierandel på 90 % eller lavere gjelder sjablonregelen (§ 2-38 sjette ledd): 3 % er
@@ -107,6 +181,12 @@ def beregn_skatt(r: Resultatregnskap, konfig: SkattemeldingKonfig) -> Skattebere
         - (r.finansposter.sum_kostnader - ikke_fradragsberettiget_tap)
     )
 
+    # Forskjeller brukeren har ført selv. Samme regnestykke som Skatteetaten:
+    # årsresultat + tillegg - fradrag + endring i midlertidige forskjeller.
+    andre_tillegg, andre_fradrag = andre_permanente_forskjeller(konfig)
+    endring_midlertidige = endring_i_midlertidige_forskjeller(konfig)
+    skattepliktig_inntekt_brutto += andre_tillegg - andre_fradrag + endring_midlertidige
+
     # Fradrag for fremførbart underskudd (kun hvis positiv inntekt)
     if skattepliktig_inntekt_brutto > 0 and konfig.underskudd_til_fremfoering > 0:
         fradrag_underskudd = min(konfig.underskudd_til_fremfoering, skattepliktig_inntekt_brutto)
@@ -138,4 +218,7 @@ def beregn_skatt(r: Resultatregnskap, konfig: SkattemeldingKonfig) -> Skattebere
         beregnet_skatt=beregnet_skatt,
         fritatt_gevinst_aksjer=fritatt_gevinst,
         ikke_fradragsberettiget_tap_aksjer=ikke_fradragsberettiget_tap,
+        andre_permanente_tillegg=andre_tillegg,
+        andre_permanente_fradrag=andre_fradrag,
+        endring_midlertidige_forskjeller=endring_midlertidige,
     )

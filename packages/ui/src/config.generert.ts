@@ -131,6 +131,26 @@ export interface ForegaaendeAar {
   balanse?: Balanse;
 }
 
+export interface PermanentForskjell {
+  /** Kode fra Skatteetatens kodeliste `permanentForskjellstype`, for eksempel `renteinntektPaaTilbakebetaltSkatt` eller `ikkeFradragsberettigetKostnad`. Koden avgjør om beløpet er et tillegg eller et fradrag i inntekten */
+  type: string;
+  /** Beløpet, normalt positivt. Et tillegg øker skattemessig resultat, et fradrag reduserer det */
+  beloep: number;
+}
+
+export interface MidlertidigForskjell {
+  /** Kode fra Skatteetatens kodeliste `midlertidigForskjellstype`, for eksempel `driftsmiddelOgGoodwill` */
+  type: string;
+  /** Regnskapsmessig verdi per 31.12. Standard: `0` */
+  regnskapsmessig_verdi?: number;
+  /** Skattemessig verdi per 31.12. Standard: `0` */
+  skattemessig_verdi?: number;
+  /** Regnskapsmessig verdi per 31.12 året før. Standard: `0` */
+  regnskapsmessig_verdi_forrige_aar?: number;
+  /** Skattemessig verdi per 31.12 året før. Finnes i fjorårets næringsspesifikasjon. Standard: `0` */
+  skattemessig_verdi_forrige_aar?: number;
+}
+
 export interface SkattemeldingKonfig {
   /** Fremførbart underskudd fra tidligere år (NOK). Finnes i fjorårets skattemelding. Standard: `0` */
   underskudd_til_fremfoering?: number;
@@ -144,6 +164,10 @@ export interface SkattemeldingKonfig {
   formuesverdi_aksjer?: number;
   /** Overstyrer den beregnede netto formuesverdien bak aksjene direkte. Utelat for å la Wenche beregne den fra `formuesverdi_aksjer` og balansen */
   samlet_verdi_bak_aksjene?: number | null;
+  /** Permanente forskjeller mellom regnskap og skatt som Wenche ikke utleder selv, ett innslag per forskjell (se tabellen under). Skattekostnad, utbytte og gevinst eller tap på aksjer skal ikke føres her. Standard: tom liste */
+  permanente_forskjeller?: PermanentForskjell[];
+  /** Midlertidige forskjeller mellom regnskapsmessig og skattemessig verdi, ett innslag per forskjellstype (se tabellen under). Endringen fra året før inngår i skattemessig resultat. Standard: tom liste */
+  midlertidige_forskjeller?: MidlertidigForskjell[];
 }
 
 export interface NaeringsspesifikasjonPost {

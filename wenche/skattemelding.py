@@ -12,12 +12,15 @@ import math
 
 from wenche import konfig
 from wenche.feil import KonfigFeil
+from wenche.forskjellskoder import MIDLERTIDIGE, PERMANENTE
 from wenche.models import (
     BALANSEKATEGORIER,
     NAERINGSKATEGORIER,
     Aarsregnskap,
     Balanse,
+    MidlertidigForskjell,
     NaeringsspesifikasjonPost,
+    PermanentForskjell,
     Resultatregnskap,
     SkattemeldingKonfig,
 )
@@ -25,6 +28,7 @@ from wenche.models import (
 # Re-eksporteres bevisst: kallsteder (endepunkter, tester, CLI) har brukt sm.beregn_skatt
 # og sm.SKATTESATS siden før beregningen fikk egen modul.
 from wenche.skatteberegning import (
+    UTLEDEDE_PERMANENTE,
     Skatteberegning,
     beregn_skatt,
     har_fullt_utbyttefritak,
@@ -151,8 +155,102 @@ def _les_skattekonfig(raw: dict) -> SkattemeldingKonfig:
             if _er_tom(_verdi_override)
             else konfig.tall(_verdi_override, "skattemelding.samlet_verdi_bak_aksjene")
         ),
+        permanente_forskjeller=_les_permanente_forskjeller(sm_raw),
+        midlertidige_forskjeller=_les_midlertidige_forskjeller(sm_raw),
         naeringsspesifikasjonsposter=_les_naeringsspesifikasjonsposter(raw),
     )
+
+
+def _forskjellsliste(sm_raw: dict, felt: str) -> list[dict]:
+    """Listen under skattemelding.<felt>, eller KonfigFeil hvis den har feil form."""
+    sti = f"skattemelding.{felt}"
+    liste = sm_raw.get(felt) or []
+    if not isinstance(liste, list):
+        raise KonfigFeil(f"{sti} må være en liste.", felt=sti)
+    for nummer, innslag in enumerate(liste, start=1):
+        if not isinstance(innslag, dict):
+            raise KonfigFeil(f"{sti}: innslag {nummer} må være et objekt.", felt=sti)
+    return liste
+
+
+def _les_permanente_forskjeller(sm_raw: dict) -> list[PermanentForskjell]:
+    """
+    Leser skattemelding.permanente_forskjeller.
+
+    Koden må stå i Skatteetatens kodeliste, og den kan ikke være en av dem Wenche utleder
+    selv fra regnskapet, for da ville forskjellen telt dobbelt i skattemessig resultat.
+    """
+    sti = "skattemelding.permanente_forskjeller"
+    resultat: list[PermanentForskjell] = []
+    sett: set[str] = set()
+    for nummer, innslag in enumerate(_forskjellsliste(sm_raw, "permanente_forskjeller"), start=1):
+        kode = str(innslag.get("type") or "").strip()
+        if kode in UTLEDEDE_PERMANENTE:
+            raise KonfigFeil(
+                f"{sti}: innslag {nummer} har typen {kode!r}, som Wenche regner ut selv fra "
+                "resultatregnskapet. Før beløpet der i stedet (skattekostnad, utbytte, eller "
+                "gevinst og tap ved realisasjon av aksjer).",
+                felt=sti,
+            )
+        if kode not in PERMANENTE:
+            raise KonfigFeil(
+                f"{sti}: innslag {nummer} har ukjent type {kode!r}. Bruk en kode fra "
+                "Skatteetatens kodeliste permanentForskjellstype.",
+                felt=sti,
+            )
+        if kode in sett:
+            raise KonfigFeil(f"{sti}: typen {kode!r} står flere ganger. Slå dem sammen.", felt=sti)
+        sett.add(kode)
+        if konfig.er_tom(innslag.get("beloep")):
+            raise KonfigFeil(f"{sti}: innslag {nummer} ({kode}) mangler beløp.", felt=sti)
+        beloep = konfig.tall(innslag.get("beloep"), f"{sti}[{nummer}].beloep")
+        if not math.isfinite(beloep):
+            raise KonfigFeil(f"{sti}: innslag {nummer} ({kode}) har ugyldig beløp.", felt=sti)
+        resultat.append(PermanentForskjell(kode, beloep))
+    return resultat
+
+
+_VERDIFELT_MIDLERTIDIG = (
+    "regnskapsmessig_verdi",
+    "skattemessig_verdi",
+    "regnskapsmessig_verdi_forrige_aar",
+    "skattemessig_verdi_forrige_aar",
+)
+
+
+def _les_midlertidige_forskjeller(sm_raw: dict) -> list[MidlertidigForskjell]:
+    """
+    Leser skattemelding.midlertidige_forskjeller.
+
+    Koder Skatteetaten behandler som «annen forskjell» (uten verdigrunnlag i kodelisten)
+    avvises: de regnes ikke som differansen mellom to verdier, og Wenche støtter dem ikke.
+    """
+    sti = "skattemelding.midlertidige_forskjeller"
+    resultat: list[MidlertidigForskjell] = []
+    sett: set[str] = set()
+    for nummer, innslag in enumerate(_forskjellsliste(sm_raw, "midlertidige_forskjeller"), start=1):
+        kode = str(innslag.get("type") or "").strip()
+        if kode not in MIDLERTIDIGE:
+            raise KonfigFeil(
+                f"{sti}: innslag {nummer} har ukjent type {kode!r}. Bruk en kode fra "
+                "Skatteetatens kodeliste midlertidigForskjellstype.",
+                felt=sti,
+            )
+        if MIDLERTIDIGE[kode][1] is None:
+            raise KonfigFeil(
+                f"{sti}: typen {kode!r} (innslag {nummer}) støttes ikke av Wenche.", felt=sti
+            )
+        if kode in sett:
+            raise KonfigFeil(f"{sti}: typen {kode!r} står flere ganger. Slå dem sammen.", felt=sti)
+        sett.add(kode)
+        verdier = {
+            felt: konfig.tall(innslag.get(felt), f"{sti}[{nummer}].{felt}")
+            for felt in _VERDIFELT_MIDLERTIDIG
+        }
+        if not all(math.isfinite(v) for v in verdier.values()):
+            raise KonfigFeil(f"{sti}: innslag {nummer} ({kode}) har ugyldig beløp.", felt=sti)
+        resultat.append(MidlertidigForskjell(kode, **verdier))
+    return resultat
 
 
 def _les_naeringsspesifikasjonsposter(raw: dict) -> tuple[NaeringsspesifikasjonPost, ...]:
@@ -328,6 +426,20 @@ def _del_skattemelding(
         linjer.append(
             f"    Aksjetap (ikke fradrag)      {_nok(beregning.ikke_fradragsberettiget_tap_aksjer)}"
         )
+    # Forskjeller brukeren har ført i skattemelding-seksjonen. Vises bare når de finnes, så
+    # utskriften er uendret for et selskap uten.
+    if beregning.andre_permanente_tillegg:
+        linjer.append(
+            f"    Permanente forskjeller (+)   {_nok(beregning.andre_permanente_tillegg)}"
+        )
+    if beregning.andre_permanente_fradrag:
+        linjer.append(
+            f"    Permanente forskjeller (-)  -{_nok(beregning.andre_permanente_fradrag)}"
+        )
+    if beregning.endring_midlertidige_forskjeller:
+        linjer.append(
+            f"    Endring midl. forskjeller    {_nok(beregning.endring_midlertidige_forskjeller)}"
+        )
     linjer.append(
         f"  Skattepliktig inntekt (brutto) {_nok(beregning.skattepliktig_inntekt_brutto)}"
     )
@@ -487,9 +599,9 @@ def _del_kontroller(b: Balanse, skattekostnad: float, beregnet_skatt: float) -> 
         linjer = [f"  ADVARSEL: Balansen stemmer ikke! Differanse: {_nok(b.differanse())}"]
 
     # Skattekostnaden som faktisk er ført i regnskapet (rskl. § 6-1 nr. 19) er det som sendes
-    # inn, ikke beregningen. Wenche fastsetter ikke tallet (beregningen modellerer ikke utsatt
-    # skatt eller andre permanente forskjeller enn fritaksmetoden), men et sprik er verdt å se
-    # før innsending.
+    # inn, ikke beregningen. Wenche fastsetter ikke tallet (beregningen regner ikke ut utsatt
+    # skatt, og kjenner bare de permanente forskjellene som følger av fritaksmetoden eller er
+    # ført i config-en), men et sprik er verdt å se før innsending.
     avvik_skatt = round(skattekostnad) - round(beregnet_skatt)
     if beregnet_skatt > 0 and round(skattekostnad) == 0:
         linjer += [
@@ -505,8 +617,9 @@ def _del_kontroller(b: Balanse, skattekostnad: float, beregnet_skatt: float) -> 
             "",
             f"  NB: Ført skattekostnad er {_nok(skattekostnad).strip()}, mens Wenche beregner",
             f"  {_nok(beregnet_skatt).strip()} ({_nok(avvik_skatt).strip()} i avvik). Kontroller tallet.",
-            "  Avvik er ikke nødvendigvis feil: beregningen dekker ikke utsatt skatt eller",
-            "  andre permanente forskjeller enn fritaksmetoden.",
+            "  Avvik er ikke nødvendigvis feil: beregningen regner ikke ut utsatt skatt, og",
+            "  kjenner bare forskjellene fra fritaksmetoden og dem du har ført under",
+            "  skattemelding i config.yaml.",
         ]
     return linjer
 

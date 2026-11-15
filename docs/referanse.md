@@ -178,7 +178,65 @@ foregaaende_aar:
 | `boersnotert` | boolsk | nei | `true` hvis selskapet er børsnotert. Standard: `false` |
 | `formuesverdi_aksjer` | heltall | nei | Formuesverdi av aksjer selskapet eier i andre selskap, fra aksjeoppgaven (RF-1088S, post 209). Brukes til å beregne netto formuesverdi bak selskapets egne aksjer. Standard: `0` |
 | `samlet_verdi_bak_aksjene` | heltall | nei | Overstyrer den beregnede netto formuesverdien bak aksjene direkte. Utelat for å la Wenche beregne den fra `formuesverdi_aksjer` og balansen |
+| `permanente_forskjeller` | liste | nei | Permanente forskjeller mellom regnskap og skatt som Wenche ikke utleder selv, ett innslag per forskjell (se tabellen under). Skattekostnad, utbytte og gevinst eller tap på aksjer skal ikke føres her. Standard: tom liste |
+| `midlertidige_forskjeller` | liste | nei | Midlertidige forskjeller mellom regnskapsmessig og skattemessig verdi, ett innslag per forskjellstype (se tabellen under). Endringen fra året før inngår i skattemessig resultat. Standard: tom liste |
 <!-- /skjema -->
+
+### `skattemelding.permanente_forskjeller`
+
+Permanente forskjeller mellom regnskap og skatt som Wenche ikke utleder selv. Wenche regner
+ut skattekostnaden, utbytte etter fritaksmetoden og gevinst eller tap ved salg av aksjer fra
+resultatregnskapet. Alt annet som gjør at skattemessig resultat avviker fra årsresultatet,
+føres her. Typiske eksempler er skattefri rente på tilbakebetalt skatt og kostnader som ikke
+er fradragsberettiget.
+
+Koden avgjør om beløpet legges til eller trekkes fra. Skatteetaten regner slik:
+skattemessig resultat = årsresultat + tillegg - fradrag + endring i midlertidige forskjeller.
+
+<!-- skjema: skattemelding.permanente_forskjeller -->
+| Felt | Type | Påkrevd | Beskrivelse |
+|---|---|---|---|
+| `type` | tekst | ja | Kode fra Skatteetatens kodeliste `permanentForskjellstype`, for eksempel `renteinntektPaaTilbakebetaltSkatt` eller `ikkeFradragsberettigetKostnad`. Koden avgjør om beløpet er et tillegg eller et fradrag i inntekten |
+| `beloep` | tall | ja | Beløpet, normalt positivt. Et tillegg øker skattemessig resultat, et fradrag reduserer det |
+<!-- /skjema -->
+
+```yaml
+skattemelding:
+  permanente_forskjeller:
+    - type: renteinntektPaaTilbakebetaltSkatt   # fradrag: renten er inntektsført, men skattefri
+      beloep: 466
+    - type: ikkeFradragsberettigetKostnad       # tillegg: kostnaden er ført, men gir ikke fradrag
+      beloep: 2500
+```
+
+Kodene kommer fra Skatteetatens kodeliste `permanentForskjellstype`, og ligger i
+`wenche/forskjellskoder.py` sammen med kategorien (tillegg eller fradrag).
+
+### `skattemelding.midlertidige_forskjeller`
+
+Midlertidige forskjeller oppstår når en eiendel eller gjeld har ulik verdi i regnskapet og
+skattemessig, for eksempel driftsmidler som avskrives raskere i skatteregnskapet. Oppgi
+verdiene per 31.12 i år og året før. Wenche regner ut endringen og tar den med i skattemessig
+resultat. En forskjell som blir mindre, øker skattemessig resultat.
+
+<!-- skjema: skattemelding.midlertidige_forskjeller -->
+| Felt | Type | Påkrevd | Beskrivelse |
+|---|---|---|---|
+| `type` | tekst | ja | Kode fra Skatteetatens kodeliste `midlertidigForskjellstype`, for eksempel `driftsmiddelOgGoodwill` |
+| `regnskapsmessig_verdi` | tall | nei | Regnskapsmessig verdi per 31.12. Standard: `0` |
+| `skattemessig_verdi` | tall | nei | Skattemessig verdi per 31.12. Standard: `0` |
+| `regnskapsmessig_verdi_forrige_aar` | tall | nei | Regnskapsmessig verdi per 31.12 året før. Standard: `0` |
+| `skattemessig_verdi_forrige_aar` | tall | nei | Skattemessig verdi per 31.12 året før. Finnes i fjorårets næringsspesifikasjon. Standard: `0` |
+<!-- /skjema -->
+
+```yaml
+skattemelding:
+  midlertidige_forskjeller:
+    - type: driftsmiddelOgGoodwill
+      skattemessig_verdi_forrige_aar: -24105.5   # forskjell på 24 105,50 året før, 0 i år
+```
+
+Wenche beregner ikke utsatt skatt. Skattekostnaden i `resultatregnskap` føres som før av deg.
 
 ### `naeringsspesifikasjon.poster` (integrasjonsflate)
 
