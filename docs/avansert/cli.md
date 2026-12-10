@@ -15,6 +15,18 @@ Wenche kan brukes fra kommandolinjen som alternativ til webgrensesnittet. Alle k
 
 For testmiljø-bruk med CLI må test-credentials være satt i `~/.wenche/.env` med `_TEST`-suffix. Se [Testing mot tt02](testing.md) for detaljer.
 
+### Eget systemnavn i Altinn
+
+Som standard registreres systemet som `<orgnr>_wenche2` med navnet «Wenche». Kjører du Wenche under eget navn, kan du overstyre det i `~/.wenche/.env`:
+
+| Variabel | Beskrivelse |
+|---|---|
+| `WENCHE_SYSTEM_NAVN` | Navnet i system-ID-en, `<orgnr>_<navn>`. Bokstavene a-z, tall, bindestrek og understrek. Standard er `wenche2`. |
+| `WENCHE_SYSTEM_TITTEL` | Navnet kunden ser når systembrukeren godkjennes i Altinn. Standard er `Wenche`. |
+| `WENCHE_SYSTEM_BESKRIVELSE` | Beskrivelsen kunden ser i Altinn. Brukes på alle språk. |
+
+Variablene kan ha `_TEST`- eller `_PROD`-suffix, slik at test og produksjon får hvert sitt system. Altinn lar ikke en system-ID brukes om igjen, så velg navnet før du kjører `wenche registrer-system`. Bytter du navn etterpå, er det et nytt system, og kundene må godkjenne det på nytt.
+
 ---
 
 ## Feil og avslutningskoder
@@ -130,7 +142,7 @@ Validering lagrer ikke data hos Skatteetaten og er ikke en innsending. `send-ska
 
 ## `wenche registrer-system`
 
-Registrerer Wenche i Altinns systemregister. Kjøres én gang per miljø.
+Registrerer Wenche i Altinns systemregister. Kjøres én gang per miljø. System-ID-en og navnet kan overstyres, se [Eget systemnavn i Altinn](#eget-systemnavn-i-altinn).
 
 ```bash
 wenche registrer-system

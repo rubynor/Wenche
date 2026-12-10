@@ -4,6 +4,15 @@ Alle vesentlige endringer i Wenche dokumenteres her. Formatet bygger på
 [Keep a Changelog](https://keepachangelog.com/no/), og prosjektet følger
 [semantisk versjonering](https://semver.org/lang/no/).
 
+## [Ikke utgitt]
+
+### Lagt til
+
+- **Eget systemnavn i Altinn.** `WENCHE_SYSTEM_NAVN`, `WENCHE_SYSTEM_TITTEL` og
+  `WENCHE_SYSTEM_BESKRIVELSE` overstyrer system-ID-en, navnet og beskrivelsen som registreres i
+  Altinns systemregister og vises for kunden når systembrukeren godkjennes. Variablene kan ha
+  `_TEST`- eller `_PROD`-suffix. Uten dem er alt som før: `<orgnr>_wenche2` med navnet «Wenche».
+
 ## [1.16.2] - 2026-11-11
 
 ### Endret

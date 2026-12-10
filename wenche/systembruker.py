@@ -12,18 +12,38 @@ Oppsett (kjøres én gang):
 Ved innsending bruker wenche login et systembruker-token fra Maskinporten.
 """
 
+import os
+import re
 import uuid
 
 import httpx
 
 from wenche import miljoer
-from wenche.feil import MyndighetsFeil
+from wenche.feil import KonfigFeil, MyndighetsFeil
 
 _TJENESTE = "altinn"
 
 # Navnet som inngår i system-ID-en (<orgnr>_wenche2). «2» fordi den første registreringen
 # måtte gjøres om, og Altinn lar ikke en system-ID gjenbrukes.
 _SYSTEM_NAVN = "wenche2"
+
+# Navnet og beskrivelsen kunden ser når systemet godkjennes i Altinn.
+_SYSTEM_TITTEL = "Wenche"
+_SYSTEM_BESKRIVELSE = {
+    "nb": "Enkel innsending av årsregnskap til Brønnøysundregistrene for holdingselskap.",
+    "nn": "Enkel innsending av årsrekneskap til Brønnøysundregistra for holdingselskap.",
+    "en": "Simple annual accounts submission to the Register of Business Enterprises.",
+}
+
+# En leverandør som kjører Wenche under eget navn, setter disse i .env. Da får systemet egen
+# system-ID, og kunden ser leverandørens navn på godkjenningssiden i Altinn. Uten dem gjelder
+# Wenches egne verdier over. Variablene kan ha miljøendelse (_TEST, _PROD), som
+# Maskinporten-variablene.
+_ENV_NAVN = "WENCHE_SYSTEM_NAVN"
+_ENV_TITTEL = "WENCHE_SYSTEM_TITTEL"
+_ENV_BESKRIVELSE = "WENCHE_SYSTEM_BESKRIVELSE"
+
+_GYLDIG_NAVN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 # Ressurser Wenche-systemet trenger tilgang til.
 # BRG årsregnskap: Altinn 3-app, ressurs-ID på format app_{org}_{appnavn}.
@@ -54,9 +74,39 @@ def _base() -> str:
     return miljoer.miljo().altinn_platform
 
 
+def _les_oppsett(navn: str) -> str | None:
+    """Leser en WENCHE_SYSTEM_*-variabel, med miljøendelse først og uten som reserve."""
+    suffix = miljoer.gjeldende_navn().upper()
+    return os.getenv(f"{navn}_{suffix}") or os.getenv(navn) or None
+
+
+def system_navn() -> str:
+    """Navnet som inngår i system-ID-en. Standard er wenche2, WENCHE_SYSTEM_NAVN overstyrer."""
+    navn = _les_oppsett(_ENV_NAVN) or _SYSTEM_NAVN
+    if not _GYLDIG_NAVN.fullmatch(navn):
+        raise KonfigFeil(
+            f"Ugyldig {_ENV_NAVN}: {navn!r}. Bruk bokstavene a-z, tall, bindestrek og understrek.",
+            felt=_ENV_NAVN,
+        )
+    return navn
+
+
+def system_tittel() -> str:
+    """Navnet kunden ser i Altinn. Standard er Wenche, WENCHE_SYSTEM_TITTEL overstyrer."""
+    return _les_oppsett(_ENV_TITTEL) or _SYSTEM_TITTEL
+
+
+def _system_beskrivelse() -> dict:
+    """Beskrivelsen kunden ser i Altinn. WENCHE_SYSTEM_BESKRIVELSE brukes på alle språk."""
+    egen = _les_oppsett(_ENV_BESKRIVELSE)
+    if egen:
+        return {"nb": egen, "nn": egen, "en": egen}
+    return dict(_SYSTEM_BESKRIVELSE)
+
+
 def system_id(vendor_orgnr: str) -> str:
-    """Returnerer system-ID på formatet <orgnr>_wenche2."""
-    return f"{vendor_orgnr}_{_SYSTEM_NAVN}"
+    """Returnerer system-ID på formatet <orgnr>_<navn>, som standard <orgnr>_wenche2."""
+    return f"{vendor_orgnr}_{system_navn()}"
 
 
 def _send(metode: str, url: str, steg: str, token: str, **kw) -> httpx.Response:
@@ -79,15 +129,12 @@ def _kall(metode: str, url: str, steg: str, token: str, **kw) -> httpx.Response:
 
 def _bygg_system_payload(vendor_orgnr: str, client_id: str) -> dict:
     sid = system_id(vendor_orgnr)
+    tittel = system_tittel()
     return {
         "id": sid,
         "vendor": {"authority": "iso6523-actorid-upis", "ID": f"0192:{vendor_orgnr}"},
-        "name": {"nb": "Wenche", "nn": "Wenche", "en": "Wenche"},
-        "description": {
-            "nb": "Enkel innsending av årsregnskap til Brønnøysundregistrene for holdingselskap.",
-            "nn": "Enkel innsending av årsrekneskap til Brønnøysundregistra for holdingselskap.",
-            "en": "Simple annual accounts submission to the Register of Business Enterprises.",
-        },
+        "name": {"nb": tittel, "nn": tittel, "en": tittel},
+        "description": _system_beskrivelse(),
         "clientId": [client_id],
         "isVisible": True,
         "rights": _RIGHTS,
@@ -143,7 +190,7 @@ def opprett_forespoersel(maskinporten_token: str, vendor_orgnr: str, org_nummer:
     payload = {
         "systemId": system_id(vendor_orgnr),
         "partyOrgNo": org_nummer,
-        "integrationTitle": "Wenche",
+        "integrationTitle": system_tittel(),
         "rights": _RIGHTS,
     }
     return _kall(

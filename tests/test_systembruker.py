@@ -9,8 +9,10 @@ fikk AUTH-00004 ved ny tilkobling (regresjonen som traff org 917576661).
 from unittest.mock import MagicMock, patch
 
 import httpx
+import pytest
 
 from wenche import systembruker as sb
+from wenche.feil import KonfigFeil
 
 
 def _resp(json_data):
@@ -60,3 +62,81 @@ def test_hent_systembrukere_flat_liste_uten_wrapper(mock_get):
     mock_get.return_value = _resp([{"reporteeOrgNo": "314273818"}])
 
     assert sb.hent_systembrukere("token", "922020523") == [{"reporteeOrgNo": "314273818"}]
+
+
+# --- Systemnavn, tittel og beskrivelse fra oppsettet ---
+
+_VARIABLER = [
+    f"{navn}{ende}"
+    for navn in ("WENCHE_SYSTEM_NAVN", "WENCHE_SYSTEM_TITTEL", "WENCHE_SYSTEM_BESKRIVELSE")
+    for ende in ("", "_TEST", "_PROD")
+]
+
+
+@pytest.fixture
+def rent_oppsett(monkeypatch):
+    """Ingen WENCHE_SYSTEM_*-variabler fra utviklerens eget miljø."""
+    for variabel in _VARIABLER:
+        monkeypatch.delenv(variabel, raising=False)
+    monkeypatch.setenv("WENCHE_ENV", "test")
+    return monkeypatch
+
+
+def test_standard_er_wenches_eget_system(rent_oppsett):
+    """Uten oppsett er system-ID-en, navnet og beskrivelsen som før."""
+    payload = sb._bygg_system_payload("922020523", "klient")
+
+    assert sb.system_id("922020523") == "922020523_wenche2"
+    assert payload["id"] == "922020523_wenche2"
+    assert payload["name"] == {"nb": "Wenche", "nn": "Wenche", "en": "Wenche"}
+    assert payload["description"]["nn"].startswith("Enkel innsending av årsrekneskap")
+
+
+def test_eget_systemnavn_og_egen_tittel(rent_oppsett):
+    """En leverandør med eget navn får egen system-ID, og kunden ser leverandørens navn."""
+    rent_oppsett.setenv("WENCHE_SYSTEM_NAVN", "haas")
+    rent_oppsett.setenv("WENCHE_SYSTEM_TITTEL", "HaaS")
+    rent_oppsett.setenv("WENCHE_SYSTEM_BESKRIVELSE", "Regnskap for holdingselskap.")
+
+    payload = sb._bygg_system_payload("997444345", "klient")
+
+    assert payload["id"] == "997444345_haas"
+    assert payload["name"] == {"nb": "HaaS", "nn": "HaaS", "en": "HaaS"}
+    assert set(payload["description"].values()) == {"Regnskap for holdingselskap."}
+
+
+def test_miljoendelsen_gaar_foran(rent_oppsett):
+    """Test og prod kan ha hvert sitt system, slik Maskinporten-variablene har."""
+    rent_oppsett.setenv("WENCHE_SYSTEM_NAVN", "haas")
+    rent_oppsett.setenv("WENCHE_SYSTEM_NAVN_TEST", "rubynor_haas")
+
+    assert sb.system_id("997444345") == "997444345_rubynor_haas"
+
+    rent_oppsett.setenv("WENCHE_ENV", "prod")
+    assert sb.system_id("997444345") == "997444345_haas"
+
+
+def test_ugyldig_systemnavn_avvises(rent_oppsett):
+    """Mellomrom og skråstrek ville gitt en ugyldig system-ID og en ødelagt adresse."""
+    rent_oppsett.setenv("WENCHE_SYSTEM_NAVN", "mitt system/2")
+
+    with pytest.raises(KonfigFeil) as feil:
+        sb.system_id("997444345")
+
+    assert feil.value.felt == "WENCHE_SYSTEM_NAVN"
+
+
+@patch("wenche.systembruker.httpx.post")
+def test_foresporselen_bruker_systemnavn_og_tittel(mock_post, rent_oppsett):
+    """Forespørselen kunden godkjenner, peker på samme system og viser samme navn."""
+    rent_oppsett.setenv("WENCHE_SYSTEM_NAVN", "haas")
+    rent_oppsett.setenv("WENCHE_SYSTEM_TITTEL", "HaaS")
+    svar = _resp({"id": "abc", "status": "New", "confirmUrl": "https://altinn.example/godkjenn"})
+    svar.is_success = True
+    mock_post.return_value = svar
+
+    sb.opprett_forespoersel("token", "997444345", "314174755")
+
+    sendt = mock_post.call_args.kwargs["json"]
+    assert sendt["systemId"] == "997444345_haas"
+    assert sendt["integrationTitle"] == "HaaS"
