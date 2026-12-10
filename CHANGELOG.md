@@ -12,6 +12,9 @@ Alle vesentlige endringer i Wenche dokumenteres her. Formatet bygger på
   `WENCHE_SYSTEM_BESKRIVELSE` overstyrer system-ID-en, navnet og beskrivelsen som registreres i
   Altinns systemregister og vises for kunden når systembrukeren godkjennes. Variablene kan ha
   `_TEST`- eller `_PROD`-suffix. Uten dem er alt som før: `<orgnr>_wenche2` med navnet «Wenche».
+- **Returadresser i systemregisteret.** `WENCHE_SYSTEM_RETURADRESSER` registrerer adressene Altinn
+  får sende kunden tilbake til etter at systembrukeren er godkjent (`allowedRedirectUrls`). Altinn
+  godtar bare adresser med https.
 
 ## [1.16.2] - 2026-11-11
 

@@ -24,6 +24,7 @@ Som standard registreres systemet som `<orgnr>_wenche2` med navnet «Wenche». K
 | `WENCHE_SYSTEM_NAVN` | Navnet i system-ID-en, `<orgnr>_<navn>`. Bokstavene a-z, tall, bindestrek og understrek. Standard er `wenche2`. |
 | `WENCHE_SYSTEM_TITTEL` | Navnet kunden ser når systembrukeren godkjennes i Altinn. Standard er `Wenche`. |
 | `WENCHE_SYSTEM_BESKRIVELSE` | Beskrivelsen kunden ser i Altinn. Brukes på alle språk. |
+| `WENCHE_SYSTEM_RETURADRESSER` | Adresser Altinn får sende kunden tilbake til etter godkjenningen, kommadelt. Altinn godtar bare en `redirectUrl` i en forespørsel når akkurat den adressen er registrert her, og bare adresser med `https`. Standard er ingen. |
 
 Variablene kan ha `_TEST`- eller `_PROD`-suffix, slik at test og produksjon får hvert sitt system. Altinn lar ikke en system-ID brukes om igjen, så velg navnet før du kjører `wenche registrer-system`. Bytter du navn etterpå, er det et nytt system, og kundene må godkjenne det på nytt.
 

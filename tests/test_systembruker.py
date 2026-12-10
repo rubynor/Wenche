@@ -68,7 +68,12 @@ def test_hent_systembrukere_flat_liste_uten_wrapper(mock_get):
 
 _VARIABLER = [
     f"{navn}{ende}"
-    for navn in ("WENCHE_SYSTEM_NAVN", "WENCHE_SYSTEM_TITTEL", "WENCHE_SYSTEM_BESKRIVELSE")
+    for navn in (
+        "WENCHE_SYSTEM_NAVN",
+        "WENCHE_SYSTEM_TITTEL",
+        "WENCHE_SYSTEM_BESKRIVELSE",
+        "WENCHE_SYSTEM_RETURADRESSER",
+    )
     for ende in ("", "_TEST", "_PROD")
 ]
 
@@ -124,6 +129,35 @@ def test_ugyldig_systemnavn_avvises(rent_oppsett):
         sb.system_id("997444345")
 
     assert feil.value.felt == "WENCHE_SYSTEM_NAVN"
+
+
+def test_returadresser_registreres_paa_systemet(rent_oppsett):
+    """Altinn sender bare kunden tilbake til adresser som er registrert på systemet."""
+    assert sb._bygg_system_payload("997444345", "klient")["allowedRedirectUrls"] == []
+
+    rent_oppsett.setenv(
+        "WENCHE_SYSTEM_RETURADRESSER", "https://haas.no/tilbake, https://test.haas.no/tilbake"
+    )
+    payload = sb._bygg_system_payload("997444345", "klient")
+    assert payload["allowedRedirectUrls"] == [
+        "https://haas.no/tilbake",
+        "https://test.haas.no/tilbake",
+    ]
+
+    rent_oppsett.setenv("WENCHE_SYSTEM_RETURADRESSER_TEST", "https://test.haas.no/tilbake")
+    assert sb.system_returadresser() == ["https://test.haas.no/tilbake"]
+
+
+def test_returadresse_uten_https_avvises(rent_oppsett):
+    """Altinn avviser hele registreringen hvis én adresse ikke har https (AUTH.VLD-00005)."""
+    rent_oppsett.setenv(
+        "WENCHE_SYSTEM_RETURADRESSER", "https://haas.no/tilbake,http://localhost:8000/tilbake"
+    )
+
+    with pytest.raises(KonfigFeil) as feil:
+        sb.system_returadresser()
+
+    assert feil.value.felt == "WENCHE_SYSTEM_RETURADRESSER"
 
 
 @patch("wenche.systembruker.httpx.post")

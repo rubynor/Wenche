@@ -42,6 +42,7 @@ _SYSTEM_BESKRIVELSE = {
 _ENV_NAVN = "WENCHE_SYSTEM_NAVN"
 _ENV_TITTEL = "WENCHE_SYSTEM_TITTEL"
 _ENV_BESKRIVELSE = "WENCHE_SYSTEM_BESKRIVELSE"
+_ENV_RETURADRESSER = "WENCHE_SYSTEM_RETURADRESSER"
 
 _GYLDIG_NAVN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
@@ -104,6 +105,22 @@ def _system_beskrivelse() -> dict:
     return dict(_SYSTEM_BESKRIVELSE)
 
 
+def system_returadresser() -> list[str]:
+    """Adressene Altinn får sende kunden tilbake til etter godkjenningen.
+
+    WENCHE_SYSTEM_RETURADRESSER er en kommadelt liste. Altinn godtar bare en returadresse i en
+    forespørsel når akkurat den adressen står her, og bare adresser med https. Standard er ingen.
+    """
+    adresser = [a.strip() for a in (_les_oppsett(_ENV_RETURADRESSER) or "").split(",") if a.strip()]
+    for adresse in adresser:
+        if not adresse.startswith("https://"):
+            raise KonfigFeil(
+                f"Ugyldig {_ENV_RETURADRESSER}: {adresse!r}. Altinn godtar bare adresser som begynner med https://.",
+                felt=_ENV_RETURADRESSER,
+            )
+    return adresser
+
+
 def system_id(vendor_orgnr: str) -> str:
     """Returnerer system-ID på formatet <orgnr>_<navn>, som standard <orgnr>_wenche2."""
     return f"{vendor_orgnr}_{system_navn()}"
@@ -138,6 +155,7 @@ def _bygg_system_payload(vendor_orgnr: str, client_id: str) -> dict:
         "clientId": [client_id],
         "isVisible": True,
         "rights": _RIGHTS,
+        "allowedRedirectUrls": system_returadresser(),
     }
 
 
